@@ -1,0 +1,145 @@
+description = "Générer un tasks.md actionnable et ordonné selon les dépendances pour la fonctionnalité, à partir des artefacts de conception disponibles."
+
+
+prompt = """
+---
+description : Générer un tasks.md actionnable et ordonné selon les dépendances pour la fonctionnalité, à partir des artefacts de conception disponibles.
+transitions :
+   - label : Analyser la cohérence
+      agent : speckit.analyze
+      prompt : Lance une analyse de cohérence du projet
+      send : true
+   - label : Implémenter le projet
+      agent : speckit.implement
+      prompt : Démarre l’implémentation par phases
+      send : true
+---
+
+
+## Entrée utilisateur
+
+```text
+$ARGUMENTS
+```
+
+Vous **DEVEZ** prendre en compte l'entrée utilisateur avant de poursuivre (si non vide).
+
+
+## Plan
+
+1. **Préparation** : Exécutez `.specify/scripts/powershell/check-prerequisites.ps1 -Json` à la racine du dépôt et analysez FEATURE_DIR et la liste AVAILABLE_DOCS. Tous les chemins doivent être absolus. Pour les apostrophes dans les arguments comme « I'm Groot », utilisez l’échappement : par ex. 'I'\\''m Groot' (ou des guillemets doubles : "I'm Groot").
+
+2. **Charger les documents de conception** : Lisez depuis FEATURE_DIR :
+   - **Obligatoire** : plan.md (stack technique, bibliothèques, structure), spec.md (user stories avec priorités)
+   - **Optionnel** : data-model.md (entités), contracts/ (endpoints API), research.md (décisions), quickstart.md (scénarios de test)
+   - Remarque : Tous les projets n’ont pas tous les documents. Générez les tâches selon ce qui est disponible.
+
+3. **Exécuter le workflow de génération des tâches** :
+   - Chargez plan.md et extrayez stack technique, bibliothèques, structure projet
+   - Chargez spec.md et extrayez les user stories et leurs priorités (P1, P2, P3, etc.)
+   - Si data-model.md existe : extrayez les entités et mappez-les aux user stories
+   - Si contracts/ existe : mappez les endpoints aux user stories
+   - Si research.md existe : extrayez les décisions pour les tâches d’initialisation
+   - Générez les tâches organisées par user story (voir Règles de génération ci-dessous)
+   - Générez un graphe de dépendances montrant l’ordre d’achèvement des user stories
+   - Créez des exemples d’exécution parallèle par user story
+   - Validez l’exhaustivité des tâches (chaque user story a toutes les tâches nécessaires, testables indépendamment)
+
+4. **Générer tasks.md** : Utilisez `.specify/templates/tasks-template.md` comme structure, remplissez avec :
+   - Le nom correct de la fonctionnalité depuis plan.md
+   - Phase 1 : Tâches d’initialisation (création du projet)
+   - Phase 2 : Tâches fondamentales (prérequis bloquants pour toutes les user stories)
+   - Phase 3+ : Une phase par user story (ordre de priorité depuis spec.md)
+   - Chaque phase inclut : objectif de la story, critères de test indépendants, tests (si demandés), tâches d’implémentation
+   - Phase finale : Finitions & aspects transverses
+   - Toutes les tâches doivent suivre le format strict de checklist (voir Règles ci-dessous)
+   - Chemins de fichiers clairs pour chaque tâche
+   - Section dépendances montrant l’ordre d’achèvement des stories
+   - Exemples d’exécution parallèle par story
+   - Section stratégie d’implémentation (MVP d’abord, livraison incrémentale)
+
+5. **Rapport** : Affichez le chemin du tasks.md généré et un résumé :
+   - Nombre total de tâches
+   - Nombre de tâches par user story
+   - Opportunités de parallélisation identifiées
+   - Critères de test indépendants pour chaque story
+   - Portée MVP suggérée (généralement User Story 1)
+   - Validation du format : Confirmez que TOUTES les tâches respectent le format checklist (case à cocher, ID, labels, chemins)
+
+Contexte pour la génération des tâches : {{args}}
+
+Le tasks.md doit être immédiatement exécutable – chaque tâche doit être suffisamment précise pour qu’un LLM puisse l’exécuter sans contexte supplémentaire.
+
+
+## Règles de génération des tâches
+
+**CRITIQUE** : Les tâches DOIVENT être organisées par user story pour permettre une implémentation et des tests indépendants.
+
+**Les tests sont OPTIONNELS** : Ne générez des tâches de test que si cela est explicitement demandé dans la spécification ou si l’utilisateur demande une approche TDD.
+
+### Format checklist (OBLIGATOIRE)
+
+Chaque tâche DOIT strictement suivre ce format :
+
+```text
+- [ ] [TaskID] [P?] [Story?] Description avec chemin de fichier
+```
+
+**Composants du format** :
+
+1. **Case à cocher** : Toujours commencer par `- [ ]` (case markdown)
+2. **ID de tâche** : Numéro séquentiel (T001, T002, T003...) dans l’ordre d’exécution
+3. **Marqueur [P]** : À inclure UNIQUEMENT si la tâche est parallélisable (fichiers différents, pas de dépendance sur des tâches incomplètes)
+4. **Label [Story]** : OBLIGATOIRE pour les tâches de phase user story uniquement
+   - Format : [US1], [US2], [US3], etc. (correspond aux user stories de spec.md)
+   - Phase d’initialisation : PAS de label story
+   - Phase fondamentale : PAS de label story
+   - Phases user story : DOIVENT avoir un label story
+   - Phase de finition : PAS de label story
+5. **Description** : Action claire avec chemin de fichier exact
+
+**Exemples** :
+
+- ✅ CORRECT : `- [ ] T001 Créer la structure du projet selon le plan d’implémentation`
+- ✅ CORRECT : `- [ ] T005 [P] Implémenter le middleware d’authentification dans src/middleware/auth.py`
+- ✅ CORRECT : `- [ ] T012 [P] [US1] Créer le modèle User dans src/models/user.py`
+- ✅ CORRECT : `- [ ] T014 [US1] Implémenter UserService dans src/services/user_service.py`
+- ❌ FAUX : `- [ ] Créer le modèle User` (ID et label story manquants)
+- ❌ FAUX : `T001 [US1] Créer modèle` (case à cocher manquante)
+- ❌ FAUX : `- [ ] [US1] Créer le modèle User` (ID de tâche manquant)
+- ❌ FAUX : `- [ ] T001 [US1] Créer modèle` (chemin de fichier manquant)
+
+### Organisation des tâches
+
+1. **Depuis les user stories (spec.md)** – ORGANISATION PRINCIPALE :
+   - Chaque user story (P1, P2, P3...) a sa propre phase
+   - Mappez tous les composants liés à leur story :
+     - Modèles nécessaires pour cette story
+     - Services nécessaires pour cette story
+     - Endpoints/UI nécessaires pour cette story
+     - Si tests demandés : tests spécifiques à cette story
+   - Indiquez les dépendances entre stories (la plupart doivent être indépendantes)
+
+2. **Depuis les contracts** :
+   - Mappez chaque contract/endpoint → à la user story concernée
+   - Si tests demandés : chaque contract → tâche de test contract [P] avant l’implémentation dans la phase de la story
+
+3. **Depuis le data model** :
+   - Mappez chaque entité à la/aux user story concernée(s)
+   - Si une entité sert plusieurs stories : placez-la dans la première story ou la phase d’initialisation
+   - Les relations → tâches de service dans la phase story appropriée
+
+4. **Depuis l’infrastructure/setup** :
+   - Infrastructure partagée → phase d’initialisation (Phase 1)
+   - Tâches fondamentales/bloquantes → phase fondamentale (Phase 2)
+   - Setup spécifique à une story → dans la phase de cette story
+
+### Structure des phases
+
+- **Phase 1** : Initialisation (création du projet)
+- **Phase 2** : Fondamentale (prérequis bloquants – DOIT être complétée avant les user stories)
+- **Phase 3+** : User stories par ordre de priorité (P1, P2, P3...)
+  - Dans chaque story : tests (si demandés) → modèles → services → endpoints → intégration
+  - Chaque phase doit être un incrément complet et testable indépendamment
+- **Phase finale** : Finitions & aspects transverses
+"""

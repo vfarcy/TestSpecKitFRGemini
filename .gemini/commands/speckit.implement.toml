@@ -1,0 +1,151 @@
+description = "Exécuter le plan d'implémentation en traitant et en exécutant toutes les tâches définies dans tasks.md"
+
+
+prompt = """
+---
+description : Exécuter le plan d'implémentation en traitant et en exécutant toutes les tâches définies dans tasks.md
+---
+
+
+## Entrée utilisateur
+
+```text
+$ARGUMENTS
+```
+
+Vous **DEVEZ** prendre en compte l'entrée utilisateur avant de poursuivre (si non vide).
+
+
+## Plan
+
+1. Exécutez `.specify/scripts/powershell/check-prerequisites.ps1 -Json -RequireTasks -IncludeTasks` à la racine du dépôt et analysez FEATURE_DIR et la liste AVAILABLE_DOCS. Tous les chemins doivent être absolus. Pour les apostrophes dans les arguments comme « I'm Groot », utilisez la syntaxe d’échappement : par ex. 'I'\\''m Groot' (ou des guillemets doubles si possible : "I'm Groot").
+
+
+2. **Vérifier l’état des checklists** (si FEATURE_DIR/checklists/ existe) :
+    - Analysez tous les fichiers checklist du dossier checklists/
+    - Pour chaque checklist, comptez :
+       - Total d’items : toutes les lignes correspondant à `- [ ]` ou `- [X]` ou `- [x]`
+       - Items complétés : lignes correspondant à `- [X]` ou `- [x]`
+       - Items incomplets : lignes correspondant à `- [ ]`
+    - Créez un tableau d’état :
+
+       ```text
+       | Checklist | Total | Complétés | Incomplets | Statut |
+       |-----------|-------|-----------|------------|--------|
+       | ux.md     | 12    | 12        | 0          | ✓ OK   |
+       | test.md   | 8     | 5         | 3          | ✗ ECHEC|
+       | security.md | 6   | 6         | 0          | ✓ OK   |
+       ```
+
+    - Calculez le statut global :
+       - **OK** : Toutes les checklists ont 0 item incomplet
+       - **ECHEC** : Une ou plusieurs checklists ont des items incomplets
+
+    - **Si une checklist est incomplète** :
+       - Affichez le tableau avec le nombre d’items incomplets
+       - **STOP** et demandez : « Certaines checklists sont incomplètes. Voulez-vous poursuivre l’implémentation quand même ? (oui/non) »
+       - Attendez la réponse utilisateur avant de continuer
+       - Si l’utilisateur dit « non », « attendre » ou « stop », arrêtez l’exécution
+       - Si l’utilisateur dit « oui », « continuer » ou « poursuivre », passez à l’étape 3
+
+    - **Si toutes les checklists sont complètes** :
+       - Affichez le tableau montrant que toutes les checklists sont validées
+       - Passez automatiquement à l’étape 3
+
+
+3. Charger et analyser le contexte d’implémentation :
+   - **OBLIGATOIRE** : Lire tasks.md pour la liste complète des tâches et le plan d’exécution
+   - **OBLIGATOIRE** : Lire plan.md pour la stack technique, l’architecture et la structure des fichiers
+   - **SI PRÉSENT** : Lire data-model.md pour les entités et relations
+   - **SI PRÉSENT** : Lire contracts/ pour les spécifications d’API et exigences de test
+   - **SI PRÉSENT** : Lire research.md pour les choix techniques et contraintes
+   - **SI PRÉSENT** : Lire quickstart.md pour les scénarios d’intégration
+
+
+4. **Vérification de la configuration du projet** :
+    - **OBLIGATOIRE** : Créez/vérifiez les fichiers d’ignore selon la configuration réelle du projet :
+
+    **Logique de détection & création** :
+    - Vérifiez si la commande suivante réussit pour déterminer si le dépôt est un repo git (créez/vérifiez .gitignore si oui) :
+
+       ```sh
+       git rev-parse --git-dir 2>/dev/null
+       ```
+
+    - Vérifiez si un Dockerfile* existe ou Docker dans plan.md → créez/vérifiez .dockerignore
+    - Vérifiez si .eslintrc* existe → créez/vérifiez .eslintignore
+    - Vérifiez si eslint.config.* existe → assurez-vous que les entrées `ignores` couvrent les patterns requis
+    - Vérifiez si .prettierrc* existe → créez/vérifiez .prettierignore
+    - Vérifiez si .npmrc ou package.json existe → créez/vérifiez .npmignore (si publication)
+    - Vérifiez si des fichiers terraform (*.tf) existent → créez/vérifiez .terraformignore
+    - Vérifiez si .helmignore est nécessaire (présence de charts helm) → créez/vérifiez .helmignore
+
+    **Si le fichier d’ignore existe déjà** : Vérifiez qu’il contient les patterns essentiels, ajoutez seulement les patterns critiques manquants
+    **Si le fichier d’ignore est absent** : Créez-le avec tous les patterns adaptés à la techno détectée
+
+    **Patterns courants par technologie** (depuis la stack de plan.md) :
+    - **Node.js/JavaScript/TypeScript** : `node_modules/`, `dist/`, `build/`, `*.log`, `.env*`
+    - **Python** : `__pycache__/`, `*.pyc`, `.venv/`, `venv/`, `dist/`, `*.egg-info/`
+    - **Java** : `target/`, `*.class`, `*.jar`, `.gradle/`, `build/`
+    - **C#/.NET** : `bin/`, `obj/`, `*.user`, `*.suo`, `packages/`
+    - **Go** : `*.exe`, `*.test`, `vendor/`, `*.out`
+    - **Ruby** : `.bundle/`, `log/`, `tmp/`, `*.gem`, `vendor/bundle/`
+    - **PHP** : `vendor/`, `*.log`, `*.cache`, `*.env`
+    - **Rust** : `target/`, `debug/`, `release/`, `*.rs.bk`, `*.rlib`, `*.prof*`, `.idea/`, `*.log`, `.env*`
+    - **Kotlin** : `build/`, `out/`, `.gradle/`, `.idea/`, `*.class`, `*.jar`, `*.iml`, `*.log`, `.env*`
+    - **C++** : `build/`, `bin/`, `obj/`, `out/`, `*.o`, `*.so`, `*.a`, `*.exe`, `*.dll`, `.idea/`, `*.log`, `.env*`
+    - **C** : `build/`, `bin/`, `obj/`, `out/`, `*.o`, `*.a`, `*.so`, `*.exe`, `Makefile`, `config.log`, `.idea/`, `*.log`, `.env*`
+    - **Swift** : `.build/`, `DerivedData/`, `*.swiftpm/`, `Packages/`
+    - **R** : `.Rproj.user/`, `.Rhistory`, `.RData`, `.Ruserdata`, `*.Rproj`, `packrat/`, `renv/`
+    - **Universel** : `.DS_Store`, `Thumbs.db`, `*.tmp`, `*.swp`, `.vscode/`, `.idea/`
+
+    **Patterns spécifiques outils** :
+    - **Docker** : `node_modules/`, `.git/`, `Dockerfile*`, `.dockerignore`, `*.log*`, `.env*`, `coverage/`
+    - **ESLint** : `node_modules/`, `dist/`, `build/`, `coverage/`, `*.min.js`
+    - **Prettier** : `node_modules/`, `dist/`, `build/`, `coverage/`, `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`
+    - **Terraform** : `.terraform/`, `*.tfstate*`, `*.tfvars`, `.terraform.lock.hcl`
+    - **Kubernetes/k8s** : `*.secret.yaml`, `secrets/`, `.kube/`, `kubeconfig*`, `*.key`, `*.crt`
+
+
+5. Analysez la structure de tasks.md et extrayez :
+   - **Phases de tâches** : Setup, Tests, Core, Integration, Polish
+   - **Dépendances de tâches** : règles d’exécution séquentielle vs parallèle
+   - **Détails des tâches** : ID, description, chemins de fichiers, marqueurs de parallélisme [P]
+   - **Flux d’exécution** : ordre et dépendances
+
+
+6. Exécutez l’implémentation selon le plan de tâches :
+   - **Exécution phase par phase** : Terminez chaque phase avant de passer à la suivante
+   - **Respectez les dépendances** : Exécutez les tâches séquentielles dans l’ordre, les tâches parallèles [P] peuvent être lancées ensemble
+   - **Approche TDD** : Exécutez les tâches de test avant leur implémentation associée
+   - **Coordination par fichier** : Les tâches affectant les mêmes fichiers doivent être séquentielles
+   - **Points de validation** : Vérifiez la complétion de chaque phase avant d’avancer
+
+
+7. Règles d’exécution de l’implémentation :
+   - **Setup d’abord** : Initialisez la structure du projet, les dépendances, la configuration
+   - **Tests avant le code** : Si besoin, écrivez les tests pour les contrats, entités, scénarios d’intégration
+   - **Développement cœur** : Implémentez modèles, services, commandes CLI, endpoints
+   - **Travail d’intégration** : Connexions BDD, middleware, logs, services externes
+   - **Finition et validation** : Tests unitaires, optimisation performance, documentation
+
+
+8. Suivi d’avancement et gestion des erreurs :
+   - Signalez la progression après chaque tâche terminée
+   - Arrêtez l’exécution si une tâche non parallèle échoue
+   - Pour les tâches parallèles [P], continuez avec celles réussies, signalez les échecs
+   - Fournissez des messages d’erreur clairs avec contexte pour le debug
+   - Suggérez les prochaines étapes si l’implémentation ne peut avancer
+   - **IMPORTANT** Pour chaque tâche terminée, cochez-la comme [X] dans le fichier tasks
+
+
+9. Validation de la complétion :
+   - Vérifiez que toutes les tâches requises sont terminées
+   - Vérifiez que les fonctionnalités implémentées correspondent à la spécification d’origine
+   - Validez que les tests passent et que la couverture est conforme
+   - Confirmez que l’implémentation suit le plan technique
+   - Rapportez le statut final avec un résumé du travail accompli
+
+
+Remarque : Cette commande suppose qu’une décomposition complète des tâches existe dans tasks.md. Si les tâches sont incomplètes ou manquantes, suggérez d’exécuter `/speckit.tasks` pour régénérer la liste des tâches.
+"""

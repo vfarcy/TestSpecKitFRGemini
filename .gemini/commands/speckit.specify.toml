@@ -1,0 +1,280 @@
+description = "Créer ou mettre à jour la spécification de la fonctionnalité à partir d'une description en langage naturel."
+
+
+prompt = """
+---
+description : Créer ou mettre à jour la spécification de la fonctionnalité à partir d'une description en langage naturel.
+transitions :
+   - label : Construire le plan technique
+      agent : speckit.plan
+      prompt : Crée un plan pour le spec. Je construis avec...
+   - label : Clarifier les exigences du spec
+      agent : speckit.clarify
+      prompt : Clarifie les exigences de la spécification
+      send : true
+---
+
+
+## Entrée utilisateur
+
+```text
+$ARGUMENTS
+```
+
+Vous **DEVEZ** prendre en compte l'entrée utilisateur avant de poursuivre (si non vide).
+
+
+## Plan
+
+Le texte saisi par l'utilisateur après `/speckit.specify` dans le message déclencheur **est** la description de la fonctionnalité. Considérez que vous l'avez toujours à disposition dans cette conversation même si `{{args}}` apparaît littéralement ci-dessous. Ne demandez pas à l'utilisateur de la répéter sauf si la commande est vide.
+
+À partir de cette description de fonctionnalité, procédez ainsi :
+
+
+1. **Générez un nom court et concis** (2 à 4 mots) pour la branche :
+    - Analysez la description de la fonctionnalité et extrayez les mots-clés les plus significatifs
+    - Créez un nom court de 2 à 4 mots qui capture l’essence de la fonctionnalité
+    - Utilisez le format action-nom si possible (ex : « ajouter-auth-utilisateur », « corriger-bug-paiement »)
+    - Préservez les termes techniques et acronymes (OAuth2, API, JWT, etc.)
+    - Gardez-le concis mais suffisamment descriptif pour comprendre la fonctionnalité d’un coup d’œil
+    - Exemples :
+       - « Je veux ajouter l’authentification utilisateur » → « auth-utilisateur »
+       - « Implémenter l’intégration OAuth2 pour l’API » → « integration-oauth2-api »
+       - « Créer un tableau de bord analytique » → « dashboard-analytics »
+       - « Corriger le bug de timeout paiement » → « corriger-timeout-paiement »
+
+
+2. **Vérifiez l’existence de branches avant d’en créer une nouvelle** :
+   
+   a. D’abord, récupérez toutes les branches distantes pour avoir l’info à jour :
+      ```bash
+      git fetch --all --prune
+      ```
+   
+   b. Trouvez le plus grand numéro de fonctionnalité pour le nom court parmi toutes les sources :
+      - Branches distantes : `git ls-remote --heads origin | grep -E 'refs/heads/[0-9]+-<nom-court>$'`
+      - Branches locales : `git branch | grep -E '^[* ]*[0-9]+-<nom-court>$'`
+      - Dossiers specs : vérifiez les dossiers correspondant à `specs/[0-9]+-<nom-court>`
+   
+   c. Déterminez le prochain numéro disponible :
+      - Extrayez tous les numéros des trois sources
+      - Prenez le plus grand N
+      - Utilisez N+1 pour la nouvelle branche
+   
+   d. Exécutez le script `.specify/scripts/powershell/create-new-feature.ps1 -Json "{{args}}"` avec le numéro calculé et le nom court :
+      - Passez `--number N+1` et `--short-name "votre-nom-court"` avec la description de la fonctionnalité
+      - Exemple Bash : `.specify/scripts/powershell/create-new-feature.ps1 -Json "{{args}}" --json --number 5 --short-name "auth-utilisateur" "Ajouter l’authentification utilisateur"`
+      - Exemple PowerShell : `.specify/scripts/powershell/create-new-feature.ps1 -Json "{{args}}" -Json -Number 5 -ShortName "auth-utilisateur" "Ajouter l’authentification utilisateur"`
+   
+   **IMPORTANT** :
+   - Vérifiez les trois sources (branches distantes, locales, dossiers specs) pour trouver le plus grand numéro
+   - Ne matchez que les branches/dossiers avec le nom court exact
+   - Si aucune branche/dossier n’existe pour ce nom court, commencez à 1
+   - Ce script ne doit être exécuté qu’une seule fois par fonctionnalité
+   - Le JSON est fourni en sortie du terminal – référez-vous toujours à lui pour obtenir le contenu réel
+   - Le JSON contient BRANCH_NAME et les chemins SPEC_FILE
+   - Pour les apostrophes dans les arguments comme « I'm Groot », utilisez la syntaxe d’échappement : par ex. 'I'\\''m Groot' (ou des guillemets doubles si possible : "I'm Groot")
+
+
+3. Chargez `.specify/templates/spec-template.md` pour comprendre les sections requises.
+
+
+4. Suivez ce déroulé d’exécution :
+
+    1. Analysez la description utilisateur en entrée
+       Si vide : ERREUR « Aucune description de fonctionnalité fournie »
+    2. Extrayez les concepts clés de la description
+       Identifiez : acteurs, actions, données, contraintes
+    3. Pour les aspects flous :
+       - Faites des hypothèses éclairées selon le contexte et les standards du secteur
+       - N’utilisez le marqueur [À CLARIFIER : question précise] que si :
+         - Le choix impacte significativement le périmètre ou l’expérience utilisateur
+         - Plusieurs interprétations raisonnables existent avec des implications différentes
+         - Aucun défaut raisonnable n’existe
+       - **LIMITE : Maximum 3 marqueurs [À CLARIFIER] au total**
+       - Priorisez les clarifications par impact : périmètre > sécurité/confidentialité > expérience utilisateur > détails techniques
+    4. Remplissez la section Scénarios Utilisateur & Tests
+       Si aucun flux utilisateur clair : ERREUR « Impossible de déterminer les scénarios utilisateur »
+    5. Générez les exigences fonctionnelles
+       Chaque exigence doit être testable
+       Utilisez des défauts raisonnables pour les détails non précisés (documentez les hypothèses dans la section Hypothèses)
+    6. Définissez les critères de succès
+       Créez des résultats mesurables, agnostiques à la technologie
+       Incluez des métriques quantitatives (temps, performance, volume) et qualitatives (satisfaction utilisateur, taux de complétion)
+       Chaque critère doit être vérifiable sans détail d’implémentation
+    7. Identifiez les entités clés (si données concernées)
+    8. Retour : SUCCÈS (spec prêt pour la planification)
+
+
+5. Écrivez la spécification dans SPEC_FILE en utilisant la structure du template, en remplaçant les placeholders par des détails concrets issus de la description de la fonctionnalité (arguments) tout en préservant l’ordre des sections et des titres.
+
+
+6. **Validation de la qualité de la spécification** : Après avoir rédigé le spec initial, validez-le selon les critères de qualité :
+
+
+   a. **Créer la checklist qualité du spec** : Générez un fichier checklist à `FEATURE_DIR/checklists/requirements.md` en utilisant la structure du template checklist avec ces items de validation :
+
+      ```markdown
+
+      # Checklist Qualité de la Spécification : [NOM DE LA FONCTIONNALITÉ]
+      
+      **But** : Valider l’exhaustivité et la qualité de la spécification avant de passer à la planification
+      **Créé le** : [DATE]
+      **Fonctionnalité** : [Lien vers spec.md]
+      
+      ## Qualité du contenu
+      
+      - [ ] Aucun détail d’implémentation (langages, frameworks, APIs)
+      - [ ] Centré sur la valeur utilisateur et les besoins métier
+      - [ ] Rédigé pour des parties prenantes non techniques
+      - [ ] Toutes les sections obligatoires sont complétées
+      
+
+      ## Exhaustivité des exigences
+      
+      - [ ] Aucun marqueur [À CLARIFIER] ne subsiste
+      - [ ] Les exigences sont testables et non ambiguës
+      - [ ] Les critères de succès sont mesurables
+      - [ ] Les critères de succès sont agnostiques à la technologie (aucun détail d’implémentation)
+      - [ ] Tous les scénarios d’acceptation sont définis
+      - [ ] Les cas limites sont identifiés
+      - [ ] Le périmètre est clairement délimité
+      - [ ] Les dépendances et hypothèses sont identifiées
+      
+
+      ## Prêt pour la mise en œuvre
+      
+      - [ ] Toutes les exigences fonctionnelles ont des critères d’acceptation clairs
+      - [ ] Les scénarios utilisateur couvrent les flux principaux
+      - [ ] La fonctionnalité répond aux résultats mesurables définis dans les critères de succès
+      - [ ] Aucun détail d’implémentation ne s’est glissé dans la spécification
+      
+
+      ## Notes
+      
+      - Les items marqués incomplets nécessitent une mise à jour du spec avant `/speckit.clarify` ou `/speckit.plan`
+      ```
+
+
+   b. **Effectuer la validation** : Passez en revue le spec pour chaque item de la checklist :
+      - Pour chaque item, déterminez s’il est validé ou non
+      - Documentez les problèmes spécifiques trouvés (citez les sections concernées du spec)
+
+
+   c. **Traiter les résultats de validation** :
+
+      - **Si tous les items sont validés** : Marquez la checklist comme complète et passez à l’étape 6
+
+      - **Si des items échouent (hors [À CLARIFIER])** :
+        1. Listez les items échoués et les problèmes spécifiques
+        2. Mettez à jour le spec pour corriger chaque problème
+        3. Relancez la validation jusqu’à ce que tout passe (max 3 itérations)
+        4. Si toujours des échecs après 3 itérations, documentez les problèmes restants dans les notes de la checklist et avertissez l’utilisateur
+
+      - **Si des marqueurs [À CLARIFIER] subsistent** :
+        1. Extrayez tous les marqueurs [À CLARIFIER : ...] du spec
+        2. **VÉRIF LIMITE** : Si plus de 3 marqueurs, gardez les 3 plus critiques (par impact périmètre/sécurité/UX) et faites des hypothèses pour le reste
+        3. Pour chaque clarification (max 3), présentez les options à l’utilisateur dans ce format :
+
+           ```markdown
+           ## Question [N] : [Sujet]
+           
+           **Contexte** : [Citez la section concernée du spec]
+           
+           **Ce qu’il faut préciser** : [Question précise du marqueur À CLARIFIER]
+           
+           **Réponses suggérées** :
+           
+           | Option | Réponse | Implications |
+           |--------|---------|--------------|
+           | A      | [Première réponse suggérée] | [Ce que cela implique pour la fonctionnalité] |
+           | B      | [Deuxième réponse suggérée] | [Ce que cela implique pour la fonctionnalité] |
+           | C      | [Troisième réponse suggérée] | [Ce que cela implique pour la fonctionnalité] |
+           | Autre  | Proposez votre propre réponse | [Comment fournir une réponse personnalisée] |
+           
+           **Votre choix** : _[Attente de la réponse utilisateur]_
+           ```
+
+        4. **CRITIQUE – Formatage du tableau** : Assurez-vous que les tableaux markdown sont bien formatés :
+           - Utilisez un espacement cohérent avec des pipes alignés
+           - Chaque cellule doit avoir des espaces autour du contenu : `| Contenu |` et non `|Contenu|`
+           - Le séparateur d’en-tête doit avoir au moins 3 tirets : `|--------|`
+           - Testez le rendu du tableau en aperçu markdown
+        5. Numérotez les questions séquentiellement (Q1, Q2, Q3 – max 3)
+        6. Présentez toutes les questions ensemble avant d’attendre les réponses
+        7. Attendez la réponse utilisateur pour tous les choix (ex : « Q1 : A, Q2 : Autre – [détail], Q3 : B »)
+        8. Mettez à jour le spec en remplaçant chaque marqueur [À CLARIFIER] par la réponse choisie ou fournie
+        9. Relancez la validation après résolution de toutes les clarifications
+
+   d. **Mettre à jour la checklist** : Après chaque itération de validation, mettez à jour le fichier checklist avec le statut actuel (réussi/échoué)
+
+
+7. Rapportez la complétion avec le nom de branche, le chemin du fichier spec, les résultats de la checklist et la préparation pour la prochaine phase (`/speckit.clarify` ou `/speckit.plan`).
+
+
+**REMARQUE :** Le script crée et se place sur la nouvelle branche et initialise le fichier spec avant écriture.
+
+
+## Règles générales
+
+## Raccourcis de rédaction
+
+- Concentrez-vous sur **CE QUE** veulent les utilisateurs et **POURQUOI**.
+- Évitez le COMMENT implémenter (pas de stack technique, API, structure de code).
+- Rédigez pour des parties prenantes métier, pas des développeurs.
+- NE créez PAS de checklist intégrée dans le spec. Cela fait l’objet d’une commande séparée.
+
+### Exigences de section
+
+- **Sections obligatoires** : Doivent être complétées pour chaque fonctionnalité
+- **Sections optionnelles** : À inclure seulement si pertinent pour la fonctionnalité
+- Si une section ne s’applique pas, supprimez-la complètement (ne laissez pas « N/A »)
+
+### Pour la génération IA
+
+Lors de la création du spec à partir d’un prompt utilisateur :
+
+1. **Faites des hypothèses éclairées** : Utilisez le contexte, les standards du secteur et les patterns courants pour combler les lacunes
+2. **Documentez les hypothèses** : Notez les défauts raisonnables dans la section Hypothèses
+3. **Limitez les clarifications** : Maximum 3 marqueurs [À CLARIFIER] – à utiliser uniquement pour les décisions critiques qui :
+   - Impactent significativement le périmètre ou l’expérience utilisateur
+   - Ont plusieurs interprétations raisonnables avec des implications différentes
+   - N’ont aucun défaut raisonnable
+4. **Priorisez les clarifications** : périmètre > sécurité/confidentialité > expérience utilisateur > détails techniques
+5. **Raisonnez comme un testeur** : Toute exigence vague doit échouer l’item « testable et non ambiguë » de la checklist
+6. **Domaines courants à clarifier** (seulement si aucun défaut raisonnable) :
+   - Périmètre et limites de la fonctionnalité (inclusion/exclusion de cas d’usage)
+   - Types d’utilisateurs et permissions (si plusieurs interprétations possibles)
+   - Exigences sécurité/conformité (si enjeu légal/financier)
+
+**Exemples de défauts raisonnables** (ne pas demander à l’utilisateur) :
+
+- Rétention des données : pratiques standard du secteur
+- Objectifs de performance : attentes standard web/mobile sauf précision
+- Gestion des erreurs : messages conviviaux avec fallback adapté
+- Méthode d’authentification : session standard ou OAuth2 pour web apps
+- Patterns d’intégration : APIs REST sauf mention contraire
+
+### Critères de succès
+
+Les critères de succès doivent être :
+
+1. **Mesurables** : Inclure des métriques précises (temps, %, nombre, taux)
+2. **Agnostiques à la technologie** : Pas de mention de framework, langage, base de données, outil
+3. **Centrés utilisateur** : Décrire les résultats du point de vue utilisateur/métier, pas système
+4. **Vérifiables** : Testables/validables sans connaître l’implémentation
+
+**Bons exemples** :
+
+- « Les utilisateurs peuvent finaliser un achat en moins de 3 minutes »
+- « Le système supporte 10 000 utilisateurs simultanés »
+- « 95% des recherches retournent un résultat en moins d’1 seconde »
+- « Le taux de complétion des tâches augmente de 40% »
+
+**Mauvais exemples** (trop techniques) :
+
+- « Temps de réponse API < 200ms » (trop technique, préférez « L’utilisateur voit le résultat instantanément »)
+- « La base gère 1000 TPS » (détail d’implémentation, préférez une métrique côté utilisateur)
+- « Les composants React s’affichent efficacement » (spécifique framework)
+- « Taux de hit Redis > 80% » (spécifique techno)
+"""

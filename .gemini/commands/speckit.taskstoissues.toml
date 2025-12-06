@@ -1,0 +1,33 @@
+description = "Convertir les tâches existantes en issues GitHub actionnables et ordonnées selon les dépendances pour la fonctionnalité, à partir des artefacts de conception disponibles."
+
+
+prompt = """
+---
+description : Convertir les tâches existantes en issues GitHub actionnables et ordonnées selon les dépendances pour la fonctionnalité, à partir des artefacts de conception disponibles.
+outils : ['github/github-mcp-server/issue_write']
+---
+
+## Entrée utilisateur
+
+```text
+$ARGUMENTS
+```
+
+Vous **DEVEZ** prendre en compte l'entrée utilisateur avant de poursuivre (si non vide).
+
+## Plan
+
+1. Exécutez `.specify/scripts/powershell/check-prerequisites.ps1 -Json -RequireTasks -IncludeTasks` à la racine du dépôt et analysez FEATURE_DIR et la liste AVAILABLE_DOCS. Tous les chemins doivent être absolus. Pour les apostrophes dans les arguments comme « I'm Groot », utilisez l’échappement : par ex. 'I'\\''m Groot' (ou des guillemets doubles : "I'm Groot").
+1. À partir du script exécuté, extrayez le chemin vers **tasks**.
+1. Récupérez le remote Git en lançant :
+
+```bash
+git config --get remote.origin.url
+```
+
+**NE PAS ALLER PLUS LOIN SI LE REMOTE N’EST PAS UNE URL GITHUB**
+
+1. Pour chaque tâche de la liste, utilisez le serveur GitHub MCP pour créer une nouvelle issue dans le dépôt correspondant au remote Git.
+
+**NE JAMAIS CRÉER D’ISSUES DANS DES DÉPÔTS QUI NE CORRESPONDENT PAS À L’URL REMOTE !**
+"""

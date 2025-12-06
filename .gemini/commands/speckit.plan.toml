@@ -1,0 +1,97 @@
+description = "Exécuter le workflow de planification d’implémentation en utilisant le template de plan pour générer les artefacts de conception."
+
+
+prompt = """
+---
+description : Exécuter le workflow de planification d’implémentation en utilisant le template de plan pour générer les artefacts de conception.
+transitions :
+   - label : Créer les tâches
+      agent : speckit.tasks
+      prompt : Découpe le plan en tâches
+      send : true
+   - label : Créer une checklist
+      agent : speckit.checklist
+      prompt : Crée une checklist pour le domaine suivant...
+---
+
+
+## Entrée utilisateur
+
+```text
+$ARGUMENTS
+```
+
+Vous **DEVEZ** prendre en compte l'entrée utilisateur avant de poursuivre (si non vide).
+
+
+## Plan
+
+1. **Préparation** : Exécutez `.specify/scripts/powershell/setup-plan.ps1 -Json` à la racine du dépôt et analysez le JSON pour FEATURE_SPEC, IMPL_PLAN, SPECS_DIR, BRANCH. Pour les apostrophes dans les arguments comme « I'm Groot », utilisez la syntaxe d’échappement : par ex. 'I'\\''m Groot' (ou des guillemets doubles si possible : "I'm Groot").
+
+2. **Charger le contexte** : Lisez FEATURE_SPEC et `.specify/memory/constitution.md`. Chargez le template IMPL_PLAN (déjà copié).
+
+3. **Exécuter le workflow de plan** : Suivez la structure du template IMPL_PLAN pour :
+   - Remplir le Contexte Technique (marquez les inconnues comme « À CLARIFIER »)
+   - Remplir la section Contrôle Constitution à partir de la constitution
+   - Évaluer les gates (ERREUR si violation non justifiée)
+   - Phase 0 : Générer research.md (résoudre tous les « À CLARIFIER »)
+   - Phase 1 : Générer data-model.md, contracts/, quickstart.md
+   - Phase 1 : Mettre à jour le contexte agent en lançant le script agent
+   - Réévaluer le Contrôle Constitution après la conception
+
+4. **Arrêt et rapport** : La commande s’arrête après la planification de la Phase 2. Affichez la branche, le chemin IMPL_PLAN et les artefacts générés.
+
+
+## Phases
+
+### Phase 0 : Esquisse & Recherche
+
+1. **Extraire les inconnues du Contexte Technique** ci-dessus :
+   - Pour chaque « À CLARIFIER » → tâche de recherche
+   - Pour chaque dépendance → tâche bonnes pratiques
+   - Pour chaque intégration → tâche patterns
+
+2. **Générer et dispatcher les agents de recherche** :
+
+   ```text
+   Pour chaque inconnue du Contexte Technique :
+     Tâche : « Rechercher {inconnue} pour {contexte de la fonctionnalité} »
+   Pour chaque choix technologique :
+     Tâche : « Trouver les bonnes pratiques pour {tech} dans {domaine} »
+   ```
+
+3. **Consolider les résultats** dans `research.md` au format :
+   - Décision : [ce qui a été choisi]
+   - Justification : [pourquoi ce choix]
+   - Alternatives considérées : [autres options évaluées]
+
+**Sortie** : research.md avec tous les « À CLARIFIER » résolus
+
+### Phase 1 : Conception & Contrats
+
+**Prérequis :** `research.md` complété
+
+1. **Extraire les entités du spec** → `data-model.md` :
+   - Nom de l’entité, champs, relations
+   - Règles de validation issues des exigences
+   - Transitions d’état si applicable
+
+2. **Générer les contrats API** à partir des exigences fonctionnelles :
+   - Pour chaque action utilisateur → endpoint
+   - Utilisez les patterns REST/GraphQL standards
+   - Sortez le schéma OpenAPI/GraphQL dans `/contracts/`
+
+3. **Mise à jour du contexte agent** :
+   - Exécutez `.specify/scripts/powershell/update-agent-context.ps1 -AgentType gemini`
+   - Ces scripts détectent quel agent IA est utilisé
+   - Mettez à jour le fichier de contexte agent approprié
+   - Ajoutez seulement la nouvelle techno du plan courant
+   - Préservez les ajouts manuels entre les marqueurs
+
+**Sortie** : data-model.md, /contracts/*, quickstart.md, fichier agent
+
+## Règles clés
+
+- Utilisez des chemins absolus
+- ERREUR sur échec de gate ou clarification non résolue
+"""

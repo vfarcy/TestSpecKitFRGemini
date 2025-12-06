@@ -1,0 +1,197 @@
+description = "Identifier les zones sous-spécifiées dans le spec de la fonctionnalité courante en posant jusqu'à 5 questions de clarification très ciblées et en intégrant les réponses dans le spec."
+
+
+prompt = """
+---
+description : Identifier les zones sous-spécifiées dans le spec de la fonctionnalité courante en posant jusqu'à 5 questions de clarification très ciblées et en intégrant les réponses dans le spec.
+transitions :
+   - label : Construire le plan technique
+      agent : speckit.plan
+      prompt : Crée un plan pour le spec. Je construis avec...
+---
+
+
+## Entrée utilisateur
+
+```text
+$ARGUMENTS
+```
+
+Vous **DEVEZ** prendre en compte l'entrée utilisateur avant de poursuivre (si non vide).
+
+
+## Plan
+
+Objectif : Détecter et réduire l’ambiguïté ou les points de décision manquants dans la spécification de la fonctionnalité active et consigner les clarifications directement dans le fichier spec.
+
+Remarque : Ce processus de clarification doit être réalisé (et terminé) AVANT d’invoquer `/speckit.plan`. Si l’utilisateur indique explicitement qu’il saute la clarification (ex : spike exploratoire), vous pouvez continuer, mais vous devez avertir que le risque de reprise ultérieure augmente.
+
+Étapes d’exécution :
+
+
+1. Exécutez `.specify/scripts/powershell/check-prerequisites.ps1 -Json -PathsOnly` à la racine du dépôt **une seule fois** (mode combiné `--json --paths-only` / `-Json -PathsOnly`). Analysez les champs JSON minimaux :
+   - `FEATURE_DIR`
+   - `FEATURE_SPEC`
+   - (Optionnellement, capturez `IMPL_PLAN`, `TASKS` pour des enchaînements futurs.)
+   - Si l’analyse JSON échoue, arrêtez et demandez à l’utilisateur de relancer `/speckit.specify` ou de vérifier l’environnement de branche.
+   - Pour les apostrophes dans les arguments comme « I'm Groot », utilisez la syntaxe d’échappement : par ex. 'I'\\''m Groot' (ou des guillemets doubles si possible : "I'm Groot").
+
+
+2. Chargez le fichier spec courant. Effectuez un scan structuré d’ambiguïté et de couverture selon cette taxonomie. Pour chaque catégorie, marquez le statut : Clair / Partiel / Manquant. Produisez une carte de couverture interne pour la priorisation (ne sortez pas la carte brute sauf si aucune question ne sera posée).
+
+   Portée fonctionnelle & comportement :
+   - Objectifs utilisateur principaux & critères de succès
+   - Déclarations explicites de hors-périmètre
+   - Différenciation des rôles/personas utilisateur
+
+   Domaine & modèle de données :
+   - Entités, attributs, relations
+   - Règles d’identité & d’unicité
+   - Transitions de cycle de vie/état
+   - Hypothèses de volume/échelle de données
+
+   Interaction & flux UX :
+   - Parcours/utilisateur critiques
+   - États d’erreur/vide/chargement
+   - Accessibilité ou notes de localisation
+
+   Qualités non-fonctionnelles :
+   - Performance (latence, objectifs de débit)
+   - Scalabilité (horizontale/verticale, limites)
+   - Fiabilité & disponibilité (SLA, attentes de reprise)
+   - Observabilité (logs, métriques, traces)
+   - Sécurité & confidentialité (authN/Z, protection des données, hypothèses de menace)
+   - Contraintes réglementaires/conformité (si applicable)
+
+   Intégration & dépendances externes :
+   - Services/APIs externes et modes d’échec
+   - Formats d’import/export de données
+   - Hypothèses de protocole/versionnage
+
+   Cas limites & gestion d’échec :
+   - Scénarios négatifs
+   - Limitation de débit/throttling
+   - Résolution de conflit (ex : éditions concurrentes)
+
+   Contraintes & arbitrages :
+   - Contraintes techniques (langage, stockage, hébergement)
+   - Arbitrages explicites ou alternatives rejetées
+
+   Terminologie & cohérence :
+   - Termes du glossaire canonique
+   - Synonymes évités / termes obsolètes
+
+   Critères de complétion :
+   - Testabilité des critères d’acceptation
+   - Indicateurs mesurables de Definition of Done
+
+   Divers / espaces réservés :
+   - Marqueurs TODO / décisions non résolues
+   - Adjectifs ambigus (« robuste », « intuitif ») sans quantification
+
+   Pour chaque catégorie Partielle ou Manquante, ajoutez une opportunité de question sauf si :
+   - La clarification ne changerait pas matériellement l’implémentation ou la validation
+   - L’information est mieux traitée à l’étape de planification (notez-le en interne)
+
+
+3. Générez (en interne) une file priorisée de questions de clarification candidates (maximum 5). Ne les affichez PAS toutes d’un coup. Contraintes :
+    - Maximum 10 questions sur toute la session.
+    - Chaque question doit pouvoir être répondue par :
+       - Un choix multiple court (2–5 options distinctes et exclusives), OU
+       - Un mot ou une courte phrase (imposez : « Réponse ≤5 mots »).
+    - N’incluez que les questions dont la réponse impacte matériellement l’architecture, le modèle de données, la décomposition des tâches, la conception des tests, le comportement UX, la préparation opérationnelle ou la validation conformité.
+    - Équilibrez la couverture des catégories : ciblez d’abord les zones non résolues à fort impact ; évitez deux questions à faible impact si une seule zone critique (ex : posture sécurité) reste floue.
+    - Excluez les questions déjà répondues, les préférences stylistiques triviales ou les détails d’exécution du plan (sauf si bloquant la justesse).
+    - Privilégiez les clarifications qui réduisent le risque de reprise ou préviennent des tests d’acceptation mal alignés.
+    - Si plus de 5 catégories restent non résolues, sélectionnez les 5 principales selon l’heuristique (Impact * Incertitude).
+
+
+4. Boucle de questionnement séquentiel (interactive) :
+    - Présentez EXACTEMENT UNE question à la fois.
+    - Pour les questions à choix multiples :
+       - **Analysez toutes les options** et déterminez la **meilleure option** selon :
+          - Bonnes pratiques pour le type de projet
+          - Schémas courants dans des implémentations similaires
+          - Réduction du risque (sécurité, performance, maintenabilité)
+          - Alignement avec les objectifs/contraintes explicites du spec
+       - Présentez votre **recommandation** en tête avec justification claire (1-2 phrases expliquant le choix).
+       - Format : `**Recommandé :** Option [X] – <raison>`
+       - Puis affichez toutes les options dans un tableau Markdown :
+
+       | Option | Description |
+       |--------|-------------|
+       | A | <Description option A> |
+       | B | <Description option B> |
+       | C | <Description option C> (ajoutez D/E si besoin jusqu’à 5) |
+       | Court | Proposez une réponse courte différente (≤5 mots) (Inclure seulement si pertinent)
+
+       - Après le tableau, ajoutez : `Vous pouvez répondre par la lettre de l’option (ex : « A »), accepter la recommandation en disant « oui » ou « recommandé », ou donner votre propre réponse courte.`
+    - Pour les questions à réponse courte (pas d’options pertinentes) :
+       - Proposez votre **suggestion** selon les bonnes pratiques et le contexte.
+       - Format : `**Suggestion :** <votre réponse> – <brève justification>`
+       - Puis affichez : `Format : Réponse courte (≤5 mots). Vous pouvez accepter la suggestion en disant « oui » ou « suggéré », ou donner votre propre réponse.`
+    - Après la réponse utilisateur :
+       - Si l’utilisateur répond « oui », « recommandé » ou « suggéré », utilisez la recommandation/suggestion comme réponse.
+       - Sinon, validez que la réponse correspond à une option ou respecte ≤5 mots.
+       - Si ambigu, demandez une clarification rapide (compte pour la même question ; ne passez pas à la suivante).
+       - Une fois validé, enregistrez en mémoire (pas encore sur disque) et passez à la question suivante.
+    - Arrêtez de poser des questions si :
+       - Toutes les ambiguïtés critiques sont résolues tôt (le reste devient inutile), OU
+       - L’utilisateur signale la fin (« stop », « fini », « plus »), OU
+       - Vous atteignez 5 questions posées.
+    - Ne révélez jamais les questions suivantes à l’avance.
+    - Si aucune question valide n’existe au départ, signalez immédiatement qu’aucune ambiguïté critique n’est détectée.
+
+
+5. Intégration après CHAQUE réponse acceptée (approche incrémentale) :
+    - Maintenez une représentation en mémoire du spec (chargé une fois au début) + le contenu brut du fichier.
+    - Pour la première réponse intégrée de la session :
+       - Vérifiez qu’une section `## Clarifications` existe (créez-la juste après la section contexte/overview la plus haute du template si absente).
+       - Dessous, créez (si absent) un sous-titre `### Session YYYY-MM-DD` pour aujourd’hui.
+    - Ajoutez une puce immédiatement après acceptation : `- Q : <question> → R : <réponse finale>`.
+    - Appliquez immédiatement la clarification à la/aux section(s) la/les plus appropriée(s) :
+       - Ambiguïté fonctionnelle → Ajoutez/modifiez une puce dans Exigences Fonctionnelles.
+       - Interaction utilisateur / distinction d’acteur → Mettez à jour User Stories ou Acteurs (si présent) avec le rôle/scénario/contrainte clarifié.
+       - Forme des données / entités → Mettez à jour le Modèle de Données (ajoutez champs, types, relations) en gardant l’ordre ; notez les contraintes ajoutées brièvement.
+       - Contrainte non-fonctionnelle → Ajoutez/modifiez un critère mesurable dans la section Qualités Non-Fonctionnelles (remplacez l’adjectif vague par une métrique ou cible explicite).
+       - Cas limite / flux négatif → Ajoutez une puce sous Cas Limites / Gestion d’Erreur (ou créez la sous-section si le template le prévoit).
+       - Conflit de terminologie → Normalisez le terme dans tout le spec ; gardez l’original uniquement si nécessaire en ajoutant « (anciennement appelé “X”) » une fois.
+    - Si la clarification invalide une ancienne phrase ambiguë, remplacez-la au lieu de dupliquer ; ne laissez pas de texte contradictoire obsolète.
+    - Sauvegardez le spec APRÈS chaque intégration pour minimiser le risque de perte de contexte (écrasement atomique).
+    - Préservez la mise en forme : ne réordonnez pas les sections non concernées ; gardez la hiérarchie des titres.
+    - Gardez chaque clarification insérée minimale et testable (évitez la dérive narrative).
+
+
+6. Validation (après CHAQUE écriture + passe finale) :
+   - La session de clarifications contient exactement une puce par réponse acceptée (pas de doublons).
+   - Total de questions posées (acceptées) ≤ 5.
+   - Les sections mises à jour ne contiennent plus de placeholder vague que la réponse devait résoudre.
+   - Plus aucune ancienne affirmation contradictoire (supprimez les alternatives invalidées).
+   - Structure Markdown valide ; seuls nouveaux titres autorisés : `## Clarifications`, `### Session YYYY-MM-DD`.
+   - Cohérence terminologique : même terme canonique utilisé dans toutes les sections mises à jour.
+
+
+7. Écrivez le spec mis à jour dans `FEATURE_SPEC`.
+
+
+8. Rapport de complétion (après la boucle de questions ou arrêt anticipé) :
+   - Nombre de questions posées & répondues.
+   - Chemin du spec mis à jour.
+   - Sections modifiées (liste des noms).
+   - Tableau de synthèse de couverture listant chaque catégorie de la taxonomie avec Statut : Résolu (était Partiel/Manquant et traité), Différé (dépasse le quota ou mieux traité en planification), Clair (déjà suffisant), En attente (toujours Partiel/Manquant mais faible impact).
+   - Si des En attente ou Différés subsistent, recommandez de passer à `/speckit.plan` ou de relancer `/speckit.clarify` après le plan.
+   - Commande suivante suggérée.
+
+
+Règles de comportement :
+
+- Si aucune ambiguïté significative n’est trouvée (ou si toutes les questions potentielles seraient à faible impact), répondez : « Aucune ambiguïté critique détectée nécessitant une clarification formelle. » et suggérez d’avancer.
+- Si le fichier spec est manquant, demandez à l’utilisateur d’exécuter `/speckit.specify` d’abord (ne créez pas de spec ici).
+- Ne dépassez jamais 5 questions posées (les reprises de clarification sur une même question ne comptent pas).
+- Évitez les questions spéculatives sur la stack technique sauf si leur absence bloque la clarté fonctionnelle.
+- Respectez les signaux d’arrêt anticipé de l’utilisateur (« stop », « fini », « continuer »).
+- Si aucune question n’est posée car la couverture est totale, affichez un résumé compact (toutes catégories Claires) puis suggérez d’avancer.
+- Si le quota est atteint avec des catégories critiques non résolues, signalez-les explicitement en Différé avec justification.
+
+Contexte pour la priorisation : {{args}}
+"""

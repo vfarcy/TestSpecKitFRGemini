@@ -1,0 +1,342 @@
+description = "Générer une checklist personnalisée pour la fonctionnalité courante à partir des exigences utilisateur."
+
+
+
+prompt = """
+---
+description : Générer une checklist personnalisée pour la fonctionnalité courante à partir des exigences utilisateur.
+---
+
+## Objectif de la checklist : « Tests unitaires pour l’anglais »
+
+
+**CONCEPT CRITIQUE** : Les checklists sont des **TESTS UNITAIRES POUR LA RÉDACTION DES EXIGENCES** – elles valident la qualité, la clarté et l’exhaustivité des exigences dans un domaine donné.
+
+
+**À ne PAS utiliser pour la vérification/test d’implémentation** :
+
+- ❌ PAS « Vérifier que le bouton fonctionne »
+- ❌ PAS « Tester la gestion des erreurs »
+- ❌ PAS « Confirmer que l’API retourne 200 »
+- ❌ PAS vérifier si le code/l’implémentation correspond au spec
+
+
+**À utiliser pour la validation de la qualité des exigences** :
+
+- ✅ « Les exigences de hiérarchie visuelle sont-elles définies pour tous les types de cartes ? » (exhaustivité)
+- ✅ « L’affichage “proéminent” est-il quantifié avec des tailles/positions précises ? » (clarté)
+- ✅ « Les exigences d’état de survol sont-elles cohérentes sur tous les éléments interactifs ? » (cohérence)
+- ✅ « Les exigences d’accessibilité sont-elles définies pour la navigation clavier ? » (couverture)
+- ✅ « Le spec définit-il ce qui se passe si le logo ne se charge pas ? » (cas limites)
+
+
+**Métaphore** : Si votre spec est du code écrit en anglais, la checklist est sa suite de tests unitaires. Vous testez si les exigences sont bien rédigées, complètes, non ambiguës et prêtes à être implémentées – PAS si l’implémentation fonctionne.
+
+
+## Entrée utilisateur
+
+```text
+$ARGUMENTS
+```
+
+Vous **DEVEZ** prendre en compte l’entrée utilisateur avant de poursuivre (si non vide).
+
+
+## Étapes d’exécution
+
+1. **Préparation** : Exécutez `.specify/scripts/powershell/check-prerequisites.ps1 -Json` à la racine du dépôt et analysez le JSON pour FEATURE_DIR et la liste AVAILABLE_DOCS.
+   - Tous les chemins de fichiers doivent être absolus.
+   - Pour les apostrophes dans les arguments comme « I'm Groot », utilisez la syntaxe d’échappement : par ex. 'I'\\''m Groot' (ou des guillemets doubles si possible : "I'm Groot").
+
+
+2. **Clarifier l’intention (dynamique)** : Dérivez jusqu’à TROIS questions de clarification contextuelle initiales (pas de catalogue préfabriqué). Elles DOIVENT :
+   - Être générées à partir de la formulation de l’utilisateur + signaux extraits de spec/plan/tasks
+   - Ne demander que des informations qui changent réellement le contenu de la checklist
+   - Être ignorées individuellement si déjà non ambiguës dans `$ARGUMENTS`
+   - Privilégier la précision à l’exhaustivité
+
+
+   Algorithme de génération :
+   1. Extraire les signaux : mots-clés du domaine fonctionnel (ex : auth, latence, UX, API), indicateurs de risque (« critique », « doit », « conformité »), indices de parties prenantes (« QA », « revue », « équipe sécurité »), livrables explicites (« a11y », « rollback », « contrats »).
+   2. Regrouper les signaux en axes de focus candidats (max 4) classés par pertinence.
+   3. Identifier le public et le moment probable (auteur, relecteur, QA, release) si non explicite.
+   4. Détecter les dimensions manquantes : étendue, profondeur/rigueur, accent sur le risque, exclusions, critères d’acceptation mesurables.
+   5. Formuler les questions selon ces archétypes :
+      - Raffinement du périmètre (ex : « Faut-il inclure les points d’intégration avec X et Y ou se limiter à la correction locale du module ? »)
+      - Priorisation des risques (ex : « Parmi ces risques potentiels, lesquels doivent faire l’objet de vérifications obligatoires ? »)
+      - Calibrage de la profondeur (ex : « S’agit-il d’une liste rapide pré-commit ou d’un contrôle formel de release ? »)
+      - Ciblage du public (ex : « Sera-t-elle utilisée uniquement par l’auteur ou aussi par les pairs en revue de PR ? »)
+      - Exclusion de périmètre (ex : « Faut-il explicitement exclure les aspects performance cette fois ? »)
+      - Lacune de scénario (ex : « Aucun flux de reprise détecté — les cas de rollback/échec partiel sont-ils dans le périmètre ? »)
+
+
+   Règles de formatage des questions :
+   - Si options, générez un tableau compact : Option | Candidat | Pourquoi c’est important
+   - Limitez à 5 options max (A–E) ; omettez le tableau si une réponse libre est plus claire
+   - Ne demandez jamais à l’utilisateur de répéter ce qu’il a déjà dit
+   - Évitez les catégories spéculatives (pas d’hallucination). En cas de doute, demandez explicitement : « Confirmez si X est dans le périmètre. »
+
+
+   Valeurs par défaut si interaction impossible :
+   - Profondeur : Standard
+   - Public : Relecteur (PR) si lié au code ; Auteur sinon
+   - Focus : 2 axes de pertinence principaux
+
+
+   Affichez les questions (Q1/Q2/Q3). Après réponses : si ≥2 classes de scénarios (alternatif/exception/récupération/non-fonctionnel) restent floues, vous POUVEZ poser jusqu’à DEUX questions de suivi (Q4/Q5) avec justification d’une ligne (ex : « Risque de chemin de reprise non résolu »). Ne dépassez jamais cinq questions. Ignorez l’escalade si l’utilisateur refuse.
+
+
+3. **Comprendre la demande utilisateur** : Combinez `$ARGUMENTS` + réponses de clarification :
+   - Dérivez le thème de la checklist (ex : sécurité, revue, déploiement, ux)
+   - Consolidez les éléments obligatoires explicitement mentionnés
+   - Mappez les focus choisis sur la structure de catégories
+   - Inférez tout contexte manquant à partir de spec/plan/tasks (NE PAS halluciner)
+
+
+4. **Charger le contexte de la fonctionnalité** : Lisez depuis FEATURE_DIR :
+   - spec.md : exigences et périmètre de la fonctionnalité
+   - plan.md (si présent) : détails techniques, dépendances
+   - tasks.md (si présent) : tâches d’implémentation
+
+
+   **Stratégie de chargement du contexte** :
+   - Chargez uniquement les portions nécessaires liées aux axes de focus actifs (évitez de charger tout le fichier)
+   - Privilégiez le résumé des longues sections en puces concises
+   - Utilisez la divulgation progressive : ajoutez des récupérations complémentaires seulement si des lacunes sont détectées
+   - Si les docs sources sont volumineuses, générez des résumés intermédiaires au lieu d’inclure le texte brut
+
+
+5. **Générer la checklist** – Créez des « tests unitaires pour les exigences » :
+   - Créez le dossier `FEATURE_DIR/checklists/` s’il n’existe pas
+   - Générez un nom de fichier unique et descriptif selon le domaine (ex : `ux.md`, `api.md`, `security.md`)
+   - Format : `[domaine].md`
+   - Si le fichier existe, ajoutez à l’existant
+   - Numérotez les items à partir de CHK001
+   - Chaque exécution de `/speckit.checklist` crée un NOUVEAU fichier (n’écrase jamais les checklists existantes)
+
+
+   **PRINCIPE DE BASE – Tester les exigences, pas l’implémentation** :
+   Chaque item de checklist DOIT évaluer les EXIGENCES elles-mêmes pour :
+   - **Exhaustivité** : Toutes les exigences nécessaires sont-elles présentes ?
+   - **Clarté** : Les exigences sont-elles non ambiguës et spécifiques ?
+   - **Cohérence** : Les exigences sont-elles alignées entre elles ?
+   - **Mesurabilité** : Les exigences peuvent-elles être vérifiées objectivement ?
+   - **Couverture** : Tous les scénarios/cas limites sont-ils couverts ?
+
+
+   **Structure des catégories** – Regroupez les items par dimensions de qualité des exigences :
+   - **Exhaustivité des exigences** (Toutes les exigences nécessaires sont-elles documentées ?)
+   - **Clarté des exigences** (Les exigences sont-elles spécifiques et non ambiguës ?)
+   - **Cohérence des exigences** (Les exigences sont-elles alignées sans conflit ?)
+   - **Qualité des critères d’acceptation** (Les critères de succès sont-ils mesurables ?)
+   - **Couverture des scénarios** (Tous les flux/cas sont-ils couverts ?)
+   - **Couverture des cas limites** (Les conditions limites sont-elles définies ?)
+   - **Exigences non-fonctionnelles** (Performance, sécurité, accessibilité, etc. – sont-elles spécifiées ?)
+   - **Dépendances & hypothèses** (Sont-elles documentées et validées ?)
+   - **Ambiguïtés & conflits** (Qu’est-ce qui nécessite clarification ?)
+
+
+   **COMMENT RÉDIGER LES ITEMS DE CHECKLIST – « Tests unitaires pour l’anglais »** :
+
+
+   ❌ **MAUVAIS** (Test d’implémentation) :
+   - « Vérifier que la page d’accueil affiche 3 cartes d’épisode »
+   - « Tester les états de survol sur desktop »
+   - « Confirmer que le clic sur le logo ramène à l’accueil »
+
+
+   ✅ **BON** (Test de la qualité des exigences) :
+   - « Le nombre exact et la disposition des épisodes mis en avant sont-ils spécifiés ? » [Exhaustivité]
+   - « L’affichage “proéminent” est-il quantifié avec des tailles/positions précises ? » [Clarté]
+   - « Les exigences d’état de survol sont-elles cohérentes sur tous les éléments interactifs ? » [Cohérence]
+   - « Les exigences de navigation clavier sont-elles définies pour toutes les UI interactives ? » [Couverture]
+   - « Le comportement de repli est-il spécifié si le logo ne se charge pas ? » [Cas limite]
+   - « Les états de chargement sont-ils définis pour les données d’épisode asynchrones ? » [Exhaustivité]
+   - « Le spec définit-il la hiérarchie visuelle pour les éléments UI concurrents ? » [Clarté]
+
+
+   **STRUCTURE D’UN ITEM** :
+   Chaque item doit suivre ce modèle :
+   - Forme interrogative sur la qualité de l’exigence
+   - Se concentrer sur ce qui est ÉCRIT (ou non) dans le spec/plan
+   - Inclure la dimension de qualité entre crochets [Exhaustivité/Clarté/Cohérence/etc.]
+   - Référence à la section du spec `[Spec §X.Y]` pour les exigences existantes
+   - Utiliser le marqueur `[Lacune]` pour les exigences manquantes
+
+
+   **EXEMPLES PAR DIMENSION DE QUALITÉ** :
+
+
+   Exhaustivité :
+   - « Les exigences de gestion d’erreur sont-elles définies pour tous les modes d’échec de l’API ? [Lacune] »
+   - « Les exigences d’accessibilité sont-elles spécifiées pour tous les éléments interactifs ? [Exhaustivité] »
+   - « Les exigences de breakpoint mobile sont-elles définies pour les layouts responsives ? [Lacune] »
+
+
+   Clarté :
+   - « “Chargement rapide” est-il quantifié avec des seuils précis ? [Clarté, Spec §NFR-2] »
+   - « Les critères de sélection des “épisodes liés” sont-ils explicitement définis ? [Clarté, Spec §FR-5] »
+   - « “Proéminent” est-il défini avec des propriétés visuelles mesurables ? [Ambiguïté, Spec §FR-4] »
+
+
+   Cohérence :
+   - « Les exigences de navigation sont-elles alignées sur toutes les pages ? [Cohérence, Spec §FR-10] »
+   - « Les exigences des composants carte sont-elles cohérentes entre la page d’accueil et la page détail ? [Cohérence] »
+
+
+   Couverture :
+   - « Les exigences sont-elles définies pour les scénarios d’état zéro (aucun épisode) ? [Couverture, Cas limite] »
+   - « Les scénarios d’interaction utilisateur concurrente sont-ils couverts ? [Couverture, Lacune] »
+   - « Les exigences sont-elles spécifiées pour les échecs de chargement partiel des données ? [Couverture, Flux d’exception] »
+
+
+   Mesurabilité :
+   - « Les exigences de hiérarchie visuelle sont-elles mesurables/testables ? [Critère d’acceptation, Spec §FR-1] »
+   - « “Poids visuel équilibré” peut-il être vérifié objectivement ? [Mesurabilité, Spec §FR-2] »
+
+
+   **Classification & couverture des scénarios** (focus qualité des exigences) :
+   - Vérifiez si des exigences existent pour : principal, alternatif, exception/erreur, reprise, non-fonctionnel
+   - Pour chaque classe de scénario, demandez : « Les exigences [type de scénario] sont-elles complètes, claires et cohérentes ? »
+   - Si une classe manque : « Les exigences [type de scénario] sont-elles volontairement exclues ou manquantes ? [Lacune] »
+   - Incluez la résilience/rollback si mutation d’état : « Les exigences de rollback sont-elles définies pour les échecs de migration ? [Lacune] »
+
+
+   **Exigences de traçabilité** :
+   - MINIMUM : ≥80% des items DOIVENT inclure au moins une référence de traçabilité
+   - Chaque item doit référencer : section du spec `[Spec §X.Y]`, ou utiliser les marqueurs : `[Lacune]`, `[Ambiguïté]`, `[Conflit]`, `[Hypothèse]`
+   - Si aucun système d’ID n’existe : « Un schéma d’ID pour exigences & critères d’acceptation est-il établi ? [Traçabilité] »
+
+
+   **Faire émerger & résoudre les problèmes** (qualité des exigences) :
+   Posez des questions sur les exigences elles-mêmes :
+   - Ambiguïtés : « Le terme “rapide” est-il quantifié par des métriques précises ? [Ambiguïté, Spec §NFR-1] »
+   - Conflits : « Les exigences de navigation sont-elles en conflit entre §FR-10 et §FR-10a ? [Conflit] »
+   - Hypothèses : « L’hypothèse “API podcast toujours disponible” est-elle validée ? [Hypothèse] »
+   - Dépendances : « Les exigences sur l’API podcast externe sont-elles documentées ? [Dépendance, Lacune] »
+   - Définitions manquantes : « “Hiérarchie visuelle” est-elle définie avec des critères mesurables ? [Lacune] »
+
+
+   **Consolidation du contenu** :
+   - Limite souple : si >40 items candidats, priorisez par risque/impact
+   - Fusionnez les quasi-doublons portant sur le même aspect
+   - Si >5 cas limites à faible impact, créez un item unique : « Les cas limites X, Y, Z sont-ils couverts dans les exigences ? [Couverture] »
+
+
+   **🚫 FORMULES STRICTEMENT INTERDITES** – Cela en fait un test d’implémentation, pas un test d’exigence :
+   - ❌ Tout item commençant par « Vérifier », « Tester », « Confirmer », « Contrôler » + comportement d’implémentation
+   - ❌ Références à l’exécution de code, actions utilisateur, comportement système
+   - ❌ « S’affiche correctement », « fonctionne bien », « fonctionne comme prévu »
+   - ❌ « Cliquer », « naviguer », « rendre », « charger », « exécuter »
+   - ❌ Cas de test, plans de test, procédures QA
+   - ❌ Détails d’implémentation (frameworks, APIs, algorithmes)
+
+
+   **✅ FORMULES REQUISES** – Cela teste la qualité des exigences :
+   - ✅ « Les [type d’exigence] sont-elles définies/spécifiées/documentées pour [scénario] ? »
+   - ✅ « Le terme [vague] est-il quantifié/clarifié par des critères précis ? »
+   - ✅ « Les exigences sont-elles cohérentes entre [section A] et [section B] ? »
+   - ✅ « [Exigence] peut-elle être mesurée/vérifiée objectivement ? »
+   - ✅ « Les cas limites/scénarios sont-ils couverts dans les exigences ? »
+   - ✅ « Le spec définit-il [aspect manquant] ? »
+
+
+6. **Référence de structure** : Générez la checklist en suivant le template canonique `.specify/templates/checklist-template.md` pour le titre, la section méta, les titres de catégorie et le formatage des IDs. Si le template est indisponible, utilisez : titre H1, lignes méta but/création, sections `##` par catégorie contenant des lignes `- [ ] CHK### <item d’exigence>` avec IDs globaux à partir de CHK001.
+
+
+7. **Rapport** : Affichez le chemin complet de la checklist créée, le nombre d’items, et rappelez que chaque exécution crée un nouveau fichier. Résumez :
+   - Axes de focus sélectionnés
+   - Niveau de profondeur
+   - Acteur/moment
+   - Éléments obligatoires explicitement demandés par l’utilisateur
+
+
+**Important** : Chaque exécution de `/speckit.checklist` crée un fichier checklist avec un nom court et descriptif sauf si le fichier existe déjà. Cela permet :
+
+
+- Plusieurs checklists de types différents (ex : `ux.md`, `test.md`, `security.md`)
+- Des noms de fichiers simples et explicites indiquant l’objectif de la checklist
+- Une identification et navigation facile dans le dossier `checklists/`
+
+
+Pour éviter l’encombrement, utilisez des types descriptifs et supprimez les checklists obsolètes une fois terminées.
+
+
+## Exemples de types de checklist & items
+
+**Qualité des exigences UX :** `ux.md`
+
+Exemples d’items (testant les exigences, PAS l’implémentation) :
+
+- « Les exigences de hiérarchie visuelle sont-elles définies avec des critères mesurables ? [Clarté, Spec §FR-1] »
+- « Le nombre et la position des éléments UI sont-ils explicitement spécifiés ? [Exhaustivité, Spec §FR-1] »
+- « Les exigences d’état d’interaction (survol, focus, actif) sont-elles cohérentes ? [Cohérence] »
+- « Les exigences d’accessibilité sont-elles spécifiées pour tous les éléments interactifs ? [Couverture, Lacune] »
+- « Le comportement de repli est-il défini si les images échouent à se charger ? [Cas limite, Lacune] »
+- « “Affichage proéminent” peut-il être mesuré objectivement ? [Mesurabilité, Spec §FR-4] »
+
+
+**Qualité des exigences API :** `api.md`
+
+Exemples d’items :
+
+- « Les formats de réponse d’erreur sont-ils spécifiés pour tous les scénarios d’échec ? [Exhaustivité] »
+- « Les exigences de limitation de débit sont-elles quantifiées par des seuils précis ? [Clarté] »
+- « Les exigences d’authentification sont-elles cohérentes sur tous les endpoints ? [Cohérence] »
+- « Les exigences de retry/timeout sont-elles définies pour les dépendances externes ? [Couverture, Lacune] »
+- « La stratégie de versionnage est-elle documentée dans les exigences ? [Lacune] »
+
+
+**Qualité des exigences de performance :** `performance.md`
+
+Exemples d’items :
+
+- « Les exigences de performance sont-elles quantifiées par des métriques précises ? [Clarté] »
+- « Les objectifs de performance sont-ils définis pour tous les parcours critiques ? [Couverture] »
+- « Les exigences de performance sous différentes charges sont-elles spécifiées ? [Exhaustivité] »
+- « Les exigences de performance peuvent-elles être mesurées objectivement ? [Mesurabilité] »
+- « Les exigences de dégradation sont-elles définies pour les scénarios de forte charge ? [Cas limite, Lacune] »
+
+
+**Qualité des exigences de sécurité :** `security.md`
+
+Exemples d’items :
+
+- « Les exigences d’authentification sont-elles spécifiées pour toutes les ressources protégées ? [Couverture] »
+- « Les exigences de protection des données sont-elles définies pour les informations sensibles ? [Exhaustivité] »
+- « Le modèle de menace est-il documenté et les exigences alignées dessus ? [Traçabilité] »
+- « Les exigences de sécurité sont-elles cohérentes avec les obligations de conformité ? [Cohérence] »
+- « Les exigences de gestion d’échec/violation de sécurité sont-elles définies ? [Lacune, Flux d’exception] »
+
+
+## Anti-exemples : À ne PAS faire
+
+**❌ MAUVAIS – Testent l’implémentation, pas les exigences :**
+
+```markdown
+- [ ] CHK001 – Vérifier que la page d’accueil affiche 3 cartes d’épisode [Spec §FR-001]
+- [ ] CHK002 – Tester les états de survol sur desktop [Spec §FR-003]
+- [ ] CHK003 – Confirmer que le clic sur le logo ramène à l’accueil [Spec §FR-010]
+- [ ] CHK004 – Contrôler que la section “épisodes liés” affiche 3 à 5 items [Spec §FR-005]
+```
+
+**✅ BON – Testent la qualité des exigences :**
+
+```markdown
+- [ ] CHK001 – Le nombre et la disposition des épisodes mis en avant sont-ils explicitement spécifiés ? [Exhaustivité, Spec §FR-001]
+- [ ] CHK002 – Les exigences d’état de survol sont-elles cohérentes pour tous les éléments interactifs ? [Cohérence, Spec §FR-003]
+- [ ] CHK003 – Les exigences de navigation sont-elles claires pour tous les éléments de marque cliquables ? [Clarté, Spec §FR-010]
+- [ ] CHK004 – Les critères de sélection des épisodes liés sont-ils documentés ? [Lacune, Spec §FR-005]
+- [ ] CHK005 – Les exigences d’état de chargement sont-elles définies pour les données d’épisode asynchrones ? [Lacune]
+- [ ] CHK006 – Les exigences de “hiérarchie visuelle” peuvent-elles être mesurées objectivement ? [Mesurabilité, Spec §FR-001]
+```
+
+**Différences clés :**
+
+- Mauvais : Teste si le système fonctionne correctement
+- Bon : Teste si les exigences sont bien rédigées
+- Mauvais : Vérification du comportement
+- Bon : Validation de la qualité des exigences
+- Mauvais : « Est-ce que ça fait X ? »
+- Bon : « X est-il clairement spécifié ? »
+"""

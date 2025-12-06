@@ -1,0 +1,222 @@
+description = "Effectuer une analyse non-destructive de cohérence et de qualité entre les artefacts spec.md, plan.md et tasks.md après la génération des tâches."
+
+
+prompt = """
+---
+description : Effectuer une analyse non-destructive de cohérence et de qualité entre les artefacts spec.md, plan.md et tasks.md après la génération des tâches.
+---
+
+## Entrée Utilisateur
+
+```text
+$ARGUMENTS
+```
+
+Vous **DEVEZ** prendre en compte l'entrée utilisateur avant de poursuivre (si non vide).
+
+## Objectif
+
+Identifier les incohérences, duplications, ambiguïtés et éléments sous-spécifiés entre les trois artefacts principaux (`spec.md`, `plan.md`, `tasks.md`) avant l'implémentation. Cette commande NE DOIT être exécutée qu'après que `/speckit.tasks` ait produit un `tasks.md` complet.
+
+## Contraintes d'Exécution
+
+**STRICTEMENT EN LECTURE SEULE** : Ne modifiez **aucun** fichier. Produisez un rapport d'analyse structuré. Proposez un plan de remédiation optionnel (l'utilisateur doit explicitement approuver avant que toute commande d'édition ne soit invoquée manuellement).
+
+**Autorité de la Constitution** : La constitution du projet (`.specify/memory/constitution.md`) est **non-négociable** dans le cadre de cette analyse. Les conflits avec la constitution sont automatiquement CRITIQUES et nécessitent un ajustement du spec, du plan ou des tâches — jamais une dilution, réinterprétation ou ignorance silencieuse du principe. Si un principe doit changer, cela doit se faire dans une mise à jour explicite de la constitution, hors `/speckit.analyze`.
+
+## Étapes d'Exécution
+
+### 1. Initialiser le Contexte d'Analyse
+
+Exécutez `.specify/scripts/powershell/check-prerequisites.ps1 -Json -RequireTasks -IncludeTasks` une fois à la racine du dépôt et analysez le JSON pour FEATURE_DIR et AVAILABLE_DOCS. Déduisez les chemins absolus :
+
+- SPEC = FEATURE_DIR/spec.md
+- PLAN = FEATURE_DIR/plan.md
+- TASKS = FEATURE_DIR/tasks.md
+
+Arrêtez avec un message d'erreur si un fichier requis est manquant (demandez à l'utilisateur d'exécuter la commande préalable manquante).
+Pour les apostrophes dans les arguments comme "I'm Groot", utilisez la syntaxe d'échappement : par exemple 'I'\\''m Groot' (ou des guillemets doubles si possible : "I'm Groot").
+
+### 2. Charger les Artefacts (Divulgation Progressive)
+
+
+Chargez uniquement le contexte minimal nécessaire de chaque artefact :
+
+
+**Depuis spec.md :**
+
+- Vue d'ensemble / Contexte
+- Exigences fonctionnelles
+- Exigences non-fonctionnelles
+- Récits utilisateurs
+- Cas limites (si présents)
+
+
+**Depuis plan.md :**
+
+- Choix d'architecture/stack
+- Références au modèle de données
+- Phases
+- Contraintes techniques
+
+
+**Depuis tasks.md :**
+
+- Identifiants de tâche
+- Descriptions
+- Regroupement par phase
+- Marqueurs de parallélisme [P]
+- Chemins de fichiers référencés
+
+
+**Depuis la constitution :**
+
+- Charger `.specify/memory/constitution.md` pour la validation des principes
+
+
+### 3. Construire les Modèles Sémantiques
+
+
+Créez des représentations internes (n'incluez pas les artefacts bruts dans la sortie) :
+
+- **Inventaire des exigences** : Chaque exigence fonctionnelle + non-fonctionnelle avec une clé stable (générez un slug basé sur la phrase impérative ; ex : "L'utilisateur peut téléverser un fichier" → `utilisateur-peut-televerser-fichier`)
+- **Inventaire des récits/actions utilisateur** : Actions utilisateur discrètes avec critères d'acceptation
+- **Cartographie de couverture des tâches** : Faites correspondre chaque tâche à une ou plusieurs exigences ou récits (par inférence de mots-clés / références explicites comme des IDs ou phrases clés)
+- **Jeu de règles de la constitution** : Extraire les noms de principes et les énoncés normatifs DOIT/DEVRAIT
+
+
+### 4. Passes de Détection (Analyse Économe en Tokens)
+
+
+Concentrez-vous sur les constats à fort signal. Limitez à 50 constats au total ; regroupez le reste dans un résumé d'excédent.
+
+
+#### A. Détection de Duplications
+
+- Identifiez les exigences quasi-dupliquées
+- Marquez les formulations de moindre qualité pour consolidation
+
+
+#### B. Détection d'Ambiguïtés
+
+- Signalez les adjectifs vagues (rapide, évolutif, sécurisé, intuitif, robuste) sans critère mesurable
+- Signalez les espaces réservés non résolus (TODO, TKTK, ???, `<placeholder>`, etc.)
+
+
+#### C. Sous-spécification
+
+- Exigences avec verbe mais sans objet ou résultat mesurable
+- Récits utilisateurs sans alignement sur les critères d'acceptation
+- Tâches référant à des fichiers ou composants non définis dans spec/plan
+
+
+#### D. Alignement avec la Constitution
+
+- Toute exigence ou élément du plan en conflit avec un principe DOIT
+- Sections ou critères de qualité obligatoires manquants selon la constitution
+
+
+#### E. Lacunes de Couverture
+
+- Exigences sans aucune tâche associée
+- Tâches sans exigence/récit associé
+- Exigences non-fonctionnelles non reflétées dans les tâches (ex : performance, sécurité)
+
+
+#### F. Incohérences
+
+- Dérive terminologique (même concept nommé différemment selon les fichiers)
+- Entités de données référencées dans le plan mais absentes du spec (ou inversement)
+- Contradictions dans l'ordre des tâches (ex : tâches d'intégration avant la configuration de base sans note de dépendance)
+- Exigences contradictoires (ex : l'une requiert Next.js, l'autre spécifie Vue)
+
+
+### 5. Attribution de Sévérité
+
+
+Utilisez cette heuristique pour prioriser les constats :
+
+- **CRITIQUE** : Violation d'un DOIT de la constitution, artefact principal manquant, ou exigence sans couverture bloquant la fonctionnalité de base
+- **ÉLEVÉE** : Exigence dupliquée ou contradictoire, attribut sécurité/performance ambigu, critère d'acceptation non testable
+- **MOYENNE** : Dérive terminologique, couverture de tâche non-fonctionnelle manquante, cas limite sous-spécifié
+- **FAIBLE** : Améliorations de style/forme, redondance mineure sans impact sur l'ordre d'exécution
+
+
+### 6. Générer un Rapport d'Analyse Compact
+
+
+Générez un rapport Markdown (aucune écriture de fichier) avec la structure suivante :
+
+
+## Rapport d'Analyse de Spécification
+
+
+| ID | Catégorie | Sévérité | Emplacement(s) | Résumé | Recommandation |
+|----|-----------|----------|---------------|--------|----------------|
+| A1 | Duplication | ÉLEVÉE | spec.md:L120-134 | Deux exigences similaires ... | Fusionner la formulation ; garder la version la plus claire |
+
+
+(Ajoutez une ligne par constat ; générez des IDs stables préfixés par l'initiale de la catégorie.)
+
+
+**Tableau de Synthèse de Couverture :**
+
+
+| Clé Exigence | Tâche associée ? | IDs Tâches | Remarques |
+|---------------|------------------|-----------|-----------|
+
+
+**Problèmes d'Alignement Constitutionnel :** (le cas échéant)
+
+**Tâches non associées :** (le cas échéant)
+
+**Métriques :**
+
+- Nombre total d'exigences
+- Nombre total de tâches
+- % de couverture (exigences avec ≥1 tâche)
+- Nombre d'ambiguïtés
+- Nombre de duplications
+- Nombre de problèmes critiques
+
+
+### 7. Proposer les Prochaines Actions
+
+
+En fin de rapport, affichez un bloc Prochaines Actions concis :
+
+- Si des problèmes CRITIQUES existent : recommandez de les résoudre avant `/speckit.implement`
+- Si seulement des problèmes FAIBLES/MOYENS : l'utilisateur peut continuer, mais fournissez des suggestions d'amélioration
+- Proposez des commandes explicites : ex : "Exécutez /speckit.specify avec raffinement", "Exécutez /speckit.plan pour ajuster l'architecture", "Modifiez manuellement tasks.md pour ajouter la couverture de 'indicateurs-performance'"
+
+
+### 8. Proposer une Remédiation
+
+
+Demandez à l'utilisateur : « Voulez-vous que je suggère des corrections concrètes pour les N principaux problèmes ? » (Ne les appliquez PAS automatiquement.)
+
+
+## Principes d'Exécution
+
+
+### Efficacité Contextuelle
+
+- **Tokens minimaux à fort signal** : Concentrez-vous sur les constats actionnables, pas sur la documentation exhaustive
+- **Divulgation progressive** : Chargez les artefacts de façon incrémentale ; n'injectez pas tout le contenu dans l'analyse
+- **Sortie économe en tokens** : Limitez le tableau des constats à 50 lignes ; résumez l'excédent
+- **Résultats déterministes** : Relancer sans changement doit produire des IDs et des comptes cohérents
+
+
+### Lignes Directrices d'Analyse
+
+- **NE JAMAIS modifier les fichiers** (cette analyse est en lecture seule)
+- **NE JAMAIS halluciner de sections manquantes** (si absentes, signalez-le précisément)
+- **Priorisez les violations de la constitution** (toujours CRITIQUE)
+- **Privilégiez les exemples aux règles exhaustives** (citez des cas précis, pas des motifs génériques)
+- **Signalez l'absence de problème de façon claire** (émettez un rapport de succès avec statistiques de couverture)
+
+
+## Contexte
+
+{{args}}
+"""
